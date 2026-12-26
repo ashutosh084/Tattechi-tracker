@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Map Route Animator</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body, html { height: 100%; width: 100%; overflow: hidden; background: #111; }
+    #map { height: 100%; width: 100%; z-index: 1; }
+    #particleCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 500;
+    }
+
+    /* Bottom Action Bar */
+    .controls {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      display: flex;
+      gap: 12px;
+      background: rgba(20, 20, 24, 0.9);
+      padding: 10px 14px;
+      border-radius: 999px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+      backdrop-filter: blur(8px);
+    }
+    .btn {
+      border: none;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary { background: #3b82f6; color: #fff; }
+    .btn-secondary { background: #27272a; color: #f4f4f5; border: 1px solid #3f3f46; }
+
+    /* Plane Marker */
+    .plane-wrapper {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      font-size: 24px;
+      line-height: 1;
+      will-change: transform;
+      backface-visibility: hidden;
+    }
+
+    /* Coords Drawer Modal */
+    .drawer {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 2000;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .drawer.open { display: flex; }
+    .drawer-content {
+      background: #18181b;
+      color: #f4f4f5;
+      width: 100%;
+      max-width: 480px;
+      max-height: 85vh;
+      border-radius: 20px 20px 0 0;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    .drawer-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .drawer-header h2 { font-size: 18px; }
+    .close-btn {
+      background: none;
+      border: none;
+      color: #a1a1aa;
+      font-size: 22px;
+      cursor: pointer;
+      padding: 4px 8px;
+    }
+
+    /* Settings Rows */
+    .toggle-row, .sound-row, .particle-box {
+      background: #27272a;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 14px;
+    }
+    .toggle-row, .sound-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .toggle-row { cursor: pointer; }
+    .toggle-row input, .particle-header input {
+      width: 18px;
+      height: 18px;
+      accent-color: #3b82f6;
+      cursor: pointer;
+    }
+
+    /* Particle Picker */
+    .particle-box {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .particle-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .emoji-picker {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .emoji-picker.visible { display: flex; }
+    .emoji-chip {
+      background: #3f3f46;
+      border: 2px solid transparent;
+      border-radius: 8px;
+      width: 34px;
+      height: 34px;
+      font-size: 18px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .emoji-chip.active {
+      border-color: #3b82f6;
+      background: #1e3a5f;
+    }
+    .emoji-custom {
+      background: #18181b;
+      border: 1px solid #3f3f46;
+      color: #fff;
+      width: 48px;
+      height: 34px;
+      border-radius: 8px;
+      text-align: center;
+      font-size: 18px;
+    }
+
+    /* Sound Row */
+    .sound-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      flex: 1;
+    }
+    .sound-status {
+      font-size: 12px;
+      color: #a1a1aa;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sound-status.loaded { color: #34d399; }
+    .sound-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .sound-btn {
+      background: #3b82f6;
+      color: #fff;
+      border: none;
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .sound-btn.clear {
+      background: #3f3f46;
+      padding: 7px 10px;
+      display: none;
+    }
+
+    /* Add Form */
+    .add-form {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .add-form input {
+      background: #27272a;
+      border: 1px solid #3f3f46;
+      color: #fff;
+      padding: 10px;
+      border-radius: 10px;
+      font-size: 14px;
+      width: 100%;
+    }
+    .add-form input.full { grid-column: span 2; }
+    .add-form button {
+      grid-column: span 2;
+      background: #10b981;
+      color: #fff;
+      border: none;
+      padding: 10px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Coord List */
+    .coord-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .coord-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #27272a;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .coord-info { display: flex; flex-direction: column; gap: 2px; }
+    .coord-name { font-weight: 600; color: #fff; }
+    .coord-latlng { color: #a1a1aa; font-size: 12px; }
+    .coord-actions { display: flex; gap: 6px; }
+    .icon-btn {
+      background: #3f3f46;
+      color: #fff;
+      border: none;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .icon-btn.del { background: #ef4444; }
+    .icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+
+  <div id="map"></div>
+  <canvas id="particleCanvas"></canvas>
+
+  <!-- Two Main Buttons -->
+  <div class="controls">
+    <button class="btn btn-secondary" id="openDrawerBtn">Add Coords</button>
+    <button class="btn btn-primary" id="animateBtn">Show Animation</button>
+  </div>
+
+  <!-- Coords Management Drawer -->
+  <div class="drawer" id="drawer">
+    <div class="drawer-content">
+      <div class="drawer-header">
+        <h2>Route Settings</h2>
+        <button class="close-btn" id="closeDrawerBtn">&times;</button>
+      </div>
+
+      <label class="toggle-row">
+        <span>Circular route (return to origin)</span>
+        <input type="checkbox" id="circularToggle" checked />
+      </label>
+
+      <!-- Particle Effect Settings -->
+      <div class="particle-box">
+        <label class="particle-header">
+          <span>Rocket exhaust particles</span>
+          <input type="checkbox" id="particlesToggle" />
+        </label>
+        <div class="emoji-picker" id="emojiPicker">
+          <button type="button" class="emoji-chip active" data-emoji="🔥">🔥</button>
+          <button type="button" class="emoji-chip" data-emoji="💨">💨</button>
+          <button type="button" class="emoji-chip" data-emoji="✨">✨</button>
+          <button type="button" class="emoji-chip" data-emoji="💥">💥</button>
+          <button type="button" class="emoji-chip" data-emoji="⭐">⭐</button>
+          <button type="button" class="emoji-chip" data-emoji="❤️">❤️</button>
+          <input type="text" class="emoji-custom" id="customEmojiInput" value="🔥" maxlength="4" title="Custom emoji" />
+        </div>
+      </div>
+
+      <!-- Sound Effect Picker -->
+      <div class="sound-row">
+        <div class="sound-info">
+          <span>Plane Sound Effect</span>
+          <span class="sound-status" id="soundStatus">No sound selected</span>
+        </div>
+        <div class="sound-actions">
+          <button class="sound-btn" id="selectSoundBtn">Select Sound</button>
+          <button class="sound-btn clear" id="clearSoundBtn">✕</button>
+        </div>
+        <input type="file" id="soundFileInput" accept="audio/*,.mp3,.wav,.ogg,.m4a" style="display:none" />
+      </div>
+
+      <div class="add-form">
+        <input type="text" id="labelInput" class="full" placeholder="Label (optional, e.g. Kandy)" />
+        <input type="number" step="any" id="latInput" placeholder="Latitude (e.g. 7.2906)" />
+        <input type="number" step="any" id="lngInput" placeholder="Longitude (e.g. 80.6337)" />
+        <button id="addCoordBtn">+ Add Coordinate</button>
+      </div>
+
+      <div class="coord-list" id="coordList"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // 1. Initialize Map
+    const map = L.map('map', {
+      zoomControl: false,
+      zoomSnap: 0.25,
+      zoomDelta: 0.5
+    }).setView([11.5, 79.5], 5);
+
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri',
+      maxZoom: 18
+    }).addTo(map);
+
+    // 2. Particle Canvas Setup
+    const particleCanvas = document.getElementById('particleCanvas');
+    const pCtx = particleCanvas.getContext('2d');
+    let particles = [];
+    let selectedEmoji = '🔥';
+
+    function resizeParticleCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      particleCanvas.width = window.innerWidth * dpr;
+      particleCanvas.height = window.innerHeight * dpr;
+      pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resizeParticleCanvas();
+    window.addEventListener('resize', resizeParticleCanvas);
+
+    function clearParticles() {
+      particles = [];
+      pCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    }
+
+    function spawnExhaustParticle(screenPt, headingRad) {
+      // Throw backward from the plane's tail in a rocket-exhaust cone
+      const backAngle = headingRad + Math.PI;
+      const spread = (Math.random() - 0.5) * 0.55;
+      const angle = backAngle + spread;
+      const speed = 75 + Math.random() * 65; // px/sec
+
+      particles.push({
+        x: screenPt.x + Math.cos(backAngle) * 14,
+        y: screenPt.y + Math.sin(backAngle) * 14,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        age: 0,
+        life: 0.55 + Math.random() * 0.3,
+        baseSize: 13 + Math.random() * 6,
+        rot: (Math.random() - 0.5) * 0.6,
+        vRot: (Math.random() - 0.5) * 2.5,
+        emoji: selectedEmoji
+      });
+    }
+
+    function updateAndDrawParticles(dt) {
+      pCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      if (particles.length === 0) return;
+
+      pCtx.textAlign = 'center';
+      pCtx.textBaseline = 'middle';
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.age += dt;
+        if (p.age >= p.life) {
+          particles.splice(i, 1);
+          continue;
+        }
+
+        // Slight exhaust drag
+        const drag = Math.pow(0.18, dt);
+        p.vx *= drag;
+        p.vy *= drag;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vRot * dt;
+
+        const progress = p.age / p.life;
+        const alpha = 1 - progress * progress;
+        const scale = 0.75 + progress * 0.55;
+
+        pCtx.save();
+        pCtx.globalAlpha = Math.max(0, alpha);
+        pCtx.translate(p.x, p.y);
+        pCtx.rotate(p.rot);
+        pCtx.font = `${Math.round(p.baseSize * scale)}px sans-serif`;
+        pCtx.fillText(p.emoji, 0, 0);
+        pCtx.restore();
+      }
+    }
+
+    // 3. State (Pre-loaded with your Hyderabad -> Sri Lanka route)
+    let coords = [
+      { label: 'Hyderabad, India', lat: 17.3850, lng: 78.4867 },
+      { label: 'Colombo, SL', lat: 6.9271, lng: 79.8612 },
+      { label: 'Nuwara Eliya', lat: 6.9497, lng: 80.7891 },
+      { label: 'Ella', lat: 6.8667, lng: 81.0466 },
+      { label: 'Mirissa', lat: 5.9483, lng: 80.4716 },
+      { label: 'Weligama', lat: 5.9774, lng: 80.4288 },
+      { label: 'Ahangama', lat: 5.9736, lng: 80.3694 },
+      { label: 'Galle', lat: 6.0535, lng: 80.2210 },
+      { label: 'Colombo', lat: 6.9271, lng: 79.8612 }
+    ];
+
+    let animLayer = L.layerGroup().addTo(map);
+    let animFrameId = null;
+
+    // 4. Web Audio State
+    let audioCtx = null;
+    let planeAudioBuffer = null;
+    let activeAudioSources = [];
+
+    function getAudioContext() {
+      if (!audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioCtx();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    function stopAllSounds() {
+      activeAudioSources.forEach(src => {
+        try { src.stop(); } catch (e) {}
+      });
+      activeAudioSources = [];
+    }
+
+    function playLegSound(legDurationSec) {
+      if (!planeAudioBuffer) return;
+      const ctx = getAudioContext();
+      const source = ctx.createBufferSource();
+      source.buffer = planeAudioBuffer;
+      const rate = planeAudioBuffer.duration / legDurationSec;
+      source.playbackRate.value = Math.max(0.25, Math.min(4.0, rate));
+      source.connect(ctx.destination);
+      source.onended = () => {
+        activeAudioSources = activeAudioSources.filter(s => s !== source);
+      };
+      source.start(0);
+      activeAudioSources.push(source);
+    }
+
+    // 5. UI Elements
+    const drawer = document.getElementById('drawer');
+    const coordListEl = document.getElementById('coordList');
+    const labelInput = document.getElementById('labelInput');
+    const latInput = document.getElementById('latInput');
+    const lngInput = document.getElementById('lngInput');
+    const circularToggle = document.getElementById('circularToggle');
+    const particlesToggle = document.getElementById('particlesToggle');
+    const emojiPicker = document.getElementById('emojiPicker');
+    const customEmojiInput = document.getElementById('customEmojiInput');
+    const emojiChips = document.querySelectorAll('.emoji-chip');
+    const soundFileInput = document.getElementById('soundFileInput');
+    const soundStatus = document.getElementById('soundStatus');
+    const clearSoundBtn = document.getElementById('clearSoundBtn');
+
+    document.getElementById('openDrawerBtn').onclick = () => {
+      renderList();
+      drawer.classList.add('open');
+    };
+    document.getElementById('closeDrawerBtn').onclick = () => drawer.classList.remove('open');
+    drawer.onclick = (e) => { if (e.target === drawer) drawer.classList.remove('open'); };
+
+    // Particle UI Logic
+    particlesToggle.onchange = () => {
+      emojiPicker.classList.toggle('visible', particlesToggle.checked);
+    };
+
+    emojiChips.forEach(chip => {
+      chip.onclick = () => {
+        emojiChips.forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        selectedEmoji = chip.dataset.emoji;
+        customEmojiInput.value = selectedEmoji;
+      };
+    });
+
+    customEmojiInput.oninput = () => {
+      const val = customEmojiInput.value.trim();
+      if (val) {
+        selectedEmoji = val;
+        emojiChips.forEach(c => c.classList.toggle('active', c.dataset.emoji === val));
+      }
+    };
+
+    // Sound Picker Logic
+    document.getElementById('selectSoundBtn').onclick = () => soundFileInput.click();
+
+    soundFileInput.onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      soundStatus.textContent = 'Loading sound...';
+      soundStatus.classList.remove('loaded');
+      try {
+        const ctx = getAudioContext();
+        const arrayBuffer = await file.arrayBuffer();
+        planeAudioBuffer = await ctx.decodeAudioData(arrayBuffer);
+        soundStatus.textContent = `${file.name} (${planeAudioBuffer.duration.toFixed(2)}s)`;
+        soundStatus.classList.add('loaded');
+        clearSoundBtn.style.display = 'inline-block';
+      } catch (err) {
+        planeAudioBuffer = null;
+        soundStatus.textContent = 'Could not decode audio file';
+        clearSoundBtn.style.display = 'none';
+        alert('Unable to load that audio file. Try an MP3, WAV, or OGG file.');
+      }
+      soundFileInput.value = '';
+    };
+
+    clearSoundBtn.onclick = () => {
+      stopAllSounds();
+      planeAudioBuffer = null;
+      soundStatus.textContent = 'No sound selected';
+      soundStatus.classList.remove('loaded');
+      clearSoundBtn.style.display = 'none';
+    };
+
+    // 6. Add / Delete / Reorder Logic
+    document.getElementById('addCoordBtn').onclick = () => {
+      const lat = parseFloat(latInput.value);
+      const lng = parseFloat(lngInput.value);
+      if (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        alert('Please enter a valid Latitude (-90 to 90) and Longitude (-180 to 180).');
+        return;
+      }
+      const label = labelInput.value.trim() || `Stop ${coords.length + 1}`;
+      coords.push({ label, lat, lng });
+      labelInput.value = '';
+      latInput.value = '';
+      lngInput.value = '';
+      renderList();
+      drawStaticPins();
+    };
+
+    function moveCoord(index, direction) {
+      const target = index + direction;
+      if (target < 0 || target >= coords.length) return;
+      [coords[index], coords[target]] = [coords[target], coords[index]];
+      renderList();
+      drawStaticPins();
+    }
+
+    function deleteCoord(index) {
+      coords.splice(index, 1);
+      renderList();
+      drawStaticPins();
+    }
+
+    function renderList() {
+      coordListEl.innerHTML = '';
+      if (coords.length === 0) {
+        coordListEl.innerHTML = '<p style="color:#a1a1aa; text-align:center; padding:12px;">No coordinates added yet.</p>';
+        return;
+      }
+      coords.forEach((c, i) => {
+        const item = document.createElement('div');
+        item.className = 'coord-item';
+        item.innerHTML = `
+          <div class="coord-info">
+            <span class="coord-name">${i + 1}. ${c.label}</span>
+            <span class="coord-latlng">${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}</span>
+          </div>
+          <div class="coord-actions">
+            <button class="icon-btn" onclick="moveCoord(${i}, -1)" ${i === 0 ? 'disabled' : ''}>↑</button>
+            <button class="icon-btn" onclick="moveCoord(${i}, 1)" ${i === coords.length - 1 ? 'disabled' : ''}>↓</button>
+            <button class="icon-btn del" onclick="deleteCoord(${i})">✕</button>
+          </div>
+        `;
+        coordListEl.appendChild(item);
+      });
+    }
+
+    function drawStaticPins(points = coords) {
+      if (animFrameId) cancelAnimationFrame(animFrameId);
+      stopAllSounds();
+      clearParticles();
+      animLayer.clearLayers();
+      points.forEach((c, i) => {
+        L.circleMarker([c.lat, c.lng], {
+          radius: 5, color: '#1d4ed8', fillColor: '#3b82f6', fillOpacity: 1, weight: 2
+        }).bindTooltip(`${i + 1}. ${c.label}`).addTo(animLayer);
+      });
+    }
+
+    // 7. Great Circle (Earth Curvature) Interpolation
+    function getGreatCircleSegment(start, end, steps = 80) {
+      const toRad = d => (d * Math.PI) / 180;
+      const toDeg = r => (r * 180) / Math.PI;
+
+      const lat1 = toRad(start.lat), lng1 = toRad(start.lng);
+      const lat2 = toRad(end.lat), lng2 = toRad(end.lng);
+
+      const x1 = Math.cos(lat1) * Math.cos(lng1);
+      const y1 = Math.cos(lat1) * Math.sin(lng1);
+      const z1 = Math.sin(lat1);
+
+      const x2 = Math.cos(lat2) * Math.cos(lng2);
+      const y2 = Math.cos(lat2) * Math.sin(lng2);
+      const z2 = Math.sin(lat2);
+
+      const dot = Math.max(-1, Math.min(1, x1 * x2 + y1 * y2 + z1 * z2));
+      const omega = Math.acos(dot);
+      const sinOmega = Math.sin(omega);
+
+      const pts = [];
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        let lat, lng;
+        if (omega < 1e-6) {
+          lat = start.lat + (end.lat - start.lat) * t;
+          lng = start.lng + (end.lng - start.lng) * t;
+        } else {
+          const a = Math.sin((1 - t) * omega) / sinOmega;
+          const b = Math.sin(t * omega) / sinOmega;
+          const x = a * x1 + b * x2;
+          const y = a * y1 + b * y2;
+          const z = a * z1 + b * z2;
+          lat = toDeg(Math.atan2(z, Math.sqrt(x * x + y * y)));
+          lng = toDeg(Math.atan2(y, x));
+        }
+        pts.push([lat, lng]);
+      }
+      return pts;
+    }
+
+    function buildTimedRoute(points, isCircular) {
+      const legs = [];
+      const allPointsForBounds = [];
+      const unwrappedPins = [];
+      const totalLegs = isCircular ? points.length : points.length - 1;
+      let cumulativeTime = 0;
+      let lastLng = null;
+
+      for (let leg = 0; leg < totalLegs; leg++) {
+        const start = points[leg];
+        const end = points[(leg + 1) % points.length];
+        const distDeg = Math.hypot(end.lat - start.lat, end.lng - start.lng);
+        const durationSec = Math.max(0.5, Math.min(2.6, 0.4 + Math.sqrt(distDeg) * 0.65));
+
+        const rawPts = getGreatCircleSegment(start, end, 80);
+        const pts = rawPts.map(([lat, lng]) => {
+          if (lastLng !== null) {
+            while (lng - lastLng > 180) lng -= 360;
+            while (lng - lastLng < -180) lng += 360;
+          }
+          lastLng = lng;
+          allPointsForBounds.push([lat, lng]);
+          return [lat, lng];
+        });
+
+        legs.push({
+          pts,
+          startTime: cumulativeTime,
+          endTime: cumulativeTime + durationSec,
+          durationSec
+        });
+        cumulativeTime += durationSec;
+
+        if (leg === 0) {
+          unwrappedPins.push({ label: start.label, lat: pts[0][0], lng: pts[0][1] });
+        }
+        if (leg < points.length - 1) {
+          const endPt = pts[pts.length - 1];
+          unwrappedPins.push({ label: end.label, lat: endPt[0], lng: endPt[1] });
+        }
+      }
+
+      return { legs, totalDurationSec: cumulativeTime, allPointsForBounds, unwrappedPins };
+    }
+
+    function sampleRouteAtTime(legs, timeSec) {
+      if (timeSec <= 0) return { pt: legs[0].pts[0], legIndex: 0 };
+      const lastLeg = legs[legs.length - 1];
+      if (timeSec >= lastLeg.endTime) {
+        return { pt: lastLeg.pts[lastLeg.pts.length - 1], legIndex: legs.length - 1 };
+      }
+
+      for (let i = 0; i < legs.length; i++) {
+        const leg = legs[i];
+        if (timeSec >= leg.startTime && timeSec <= leg.endTime) {
+          const t = (timeSec - leg.startTime) / leg.durationSec;
+          const exactIdx = t * (leg.pts.length - 1);
+          const idx0 = Math.floor(exactIdx);
+          const idx1 = Math.min(leg.pts.length - 1, idx0 + 1);
+          const frac = exactIdx - idx0;
+          const lat = leg.pts[idx0][0] + (leg.pts[idx1][0] - leg.pts[idx0][0]) * frac;
+          const lng = leg.pts[idx0][1] + (leg.pts[idx1][1] - leg.pts[idx0][1]) * frac;
+          return { pt: [lat, lng], legIndex: i };
+        }
+      }
+      return { pt: lastLeg.pts[lastLeg.pts.length - 1], legIndex: legs.length - 1 };
+    }
+
+    // 8. Plane Icon Helper
+    function createPlaneMarker(latlng) {
+      const icon = L.divIcon({
+        className: '',
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
+        html: `<div class="plane-wrapper">✈️</div>`
+      });
+      return L.marker(latlng, { icon, interactive: false, zIndexOffset: 1000 }).addTo(animLayer);
+    }
+
+    // 9. Animate Plane, Fading Trail, Exhaust Particles & Synced Audio
+    document.getElementById('animateBtn').onclick = () => {
+      drawer.classList.remove('open');
+      if (coords.length < 2) {
+        alert('Add at least 2 coordinates to animate.');
+        return;
+      }
+
+      if (planeAudioBuffer) getAudioContext();
+
+      const { legs, totalDurationSec, allPointsForBounds, unwrappedPins } =
+        buildTimedRoute(coords, circularToggle.checked);
+
+      drawStaticPins(unwrappedPins);
+
+      const bounds = L.latLngBounds(allPointsForBounds);
+      map.fitBounds(bounds, {
+        paddingTopLeft: [40, 40],
+        paddingBottomRight: [40, 100],
+        maxZoom: 15
+      });
+
+      const TAIL_SEGMENTS = 36;
+      const TAIL_DURATION_SEC = 0.65;
+      const trailLines = [];
+      for (let i = 0; i < TAIL_SEGMENTS; i++) {
+        const ratio = (i + 1) / TAIL_SEGMENTS;
+        const line = L.polyline([], {
+          color: '#ef4444',
+          weight: 1.5 + ratio * 2.5,
+          opacity: Math.pow(ratio, 1.8),
+          lineCap: 'round',
+          interactive: false
+        }).addTo(animLayer);
+        trailLines.push(line);
+      }
+
+      const planeMarker = createPlaneMarker(legs[0].pts[0]);
+      const useParticles = particlesToggle.checked;
+      let startTimestamp = null;
+      let lastTimestamp = null;
+      let spawnAccumulator = 0;
+      let smoothAngle = null;
+      let lastTriggeredLeg = -1;
+
+      function step(now) {
+        if (startTimestamp === null) {
+          startTimestamp = now;
+          lastTimestamp = now;
+        }
+        const dt = Math.min((now - lastTimestamp) / 1000, 0.05);
+        lastTimestamp = now;
+
+        const elapsedSec = (now - startTimestamp) / 1000;
+        const clampedSec = Math.min(elapsedSec, totalDurationSec);
+
+        const current = sampleRouteAtTime(legs, clampedSec);
+        planeMarker.setLatLng(current.pt);
+
+        // Trigger leg sound once per leg
+        if (elapsedSec < totalDurationSec && current.legIndex !== lastTriggeredLeg) {
+          lastTriggeredLeg = current.legIndex;
+          playLegSound(legs[current.legIndex].durationSec);
+        }
+
+        // Smooth heading
+        const zoom = map.getZoom();
+        const tPrev = Math.max(0, clampedSec - 0.04);
+        const tNext = Math.min(totalDurationSec, clampedSec + 0.04);
+        const p1 = map.project(sampleRouteAtTime(legs, tPrev).pt, zoom);
+        const p2 = map.project(sampleRouteAtTime(legs, tNext).pt, zoom);
+        const targetAngle = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180 / Math.PI) + 45;
+
+        if (smoothAngle === null) {
+          smoothAngle = targetAngle;
+        } else {
+          let diff = ((targetAngle - smoothAngle + 540) % 360) - 180;
+          smoothAngle += diff * 0.25;
+        }
+
+        const markerEl = planeMarker.getElement();
+        if (markerEl) {
+          const planeDiv = markerEl.querySelector('.plane-wrapper');
+          if (planeDiv) {
+            planeDiv.style.transform = `rotate(${smoothAngle.toFixed(2)}deg) translateZ(0)`;
+          }
+        }
+
+        // Spawn & animate rocket exhaust particles
+        if (useParticles) {
+          if (elapsedSec < totalDurationSec) {
+            spawnAccumulator += dt;
+            const SPAWN_INTERVAL = 0.04; // Optimal ~25 particles/sec
+            while (spawnAccumulator >= SPAWN_INTERVAL) {
+              spawnAccumulator -= SPAWN_INTERVAL;
+              const screenPt = map.latLngToContainerPoint(current.pt);
+              const headingRad = ((smoothAngle - 45) * Math.PI) / 180;
+              spawnExhaustParticle(screenPt, headingRad);
+            }
+          }
+          updateAndDrawParticles(dt);
+        }
+
+        // Update fading trail
+        const segDt = TAIL_DURATION_SEC / TAIL_SEGMENTS;
+        for (let i = 0; i < TAIL_SEGMENTS; i++) {
+          const tEnd = elapsedSec - (TAIL_SEGMENTS - 1 - i) * segDt;
+          const tStart = tEnd - segDt;
+          if (tEnd > 0 && tStart < totalDurationSec) {
+            const ptA = sampleRouteAtTime(legs, Math.max(0, tStart)).pt;
+            const ptB = sampleRouteAtTime(legs, Math.min(totalDurationSec, tEnd)).pt;
+            trailLines[i].setLatLngs([ptA, ptB]);
+          } else {
+            trailLines[i].setLatLngs([]);
+          }
+        }
+
+        const stillAnimating =
+          elapsedSec <= totalDurationSec + TAIL_DURATION_SEC || particles.length > 0;
+        if (stillAnimating) {
+          animFrameId = requestAnimationFrame(step);
+        }
+      }
+
+      setTimeout(() => { animFrameId = requestAnimationFrame(step); }, 350);
+    };
+
+    // Initial pins & framing
+    drawStaticPins();
+    map.fitBounds(L.latLngBounds(coords.map(c => [c.lat, c.lng])), {
+      paddingTopLeft: [40, 40],
+      paddingBottomRight: [40, 100],
+      maxZoom: 15
+    });
+  </script>
+</body>
+</html>
